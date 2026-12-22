@@ -9,7 +9,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PhoneToDesk")]
 [assembly: AssemblyProduct("PhoneToDesk")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
 
 internal static class Program
 {
@@ -59,21 +59,44 @@ internal sealed class ReceiverWindow : Form
     readonly Button reveal, action;
     bool visibleCode;
 
-    internal ReceiverWindow()
+    readonly float scale;
+    Task startup;
+    bool closing, exitReady;
+    DateTime started;
+
+    [DllImport("user32.dll")]
+    static extern uint GetDpiForSystem();
+
+    internal ReceiverWindow() : this((int)GetDpiForSystem())
     {
+        Shown += async delegate { await StartReceiver(); };
+        FormClosing += CloseReceiver;
+    }
+
+    // Use the same scale for control bounds, fonts and the painted logo.
+    int Px(int value) { return (int)Math.Round(value * scale); }
+    Rectangle Box(int x, int y, int w, int h) { return new Rectangle(Px(x), Px(y), Px(w), Px(h)); }
+    Font UiFont(float points, bool bold)
+    {
+        return new Font("Microsoft YaHei UI", points * scale * 96f / 72f,
+                        bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+    }
+
+    internal ReceiverWindow(int dpi)
+    {
+        scale = dpi / 96f;
         Text = "PhoneToDesk";
         Icon = Icon.ExtractAssociatedIcon(typeof(ReceiverWindow).Assembly.Location);
-        AutoScaleMode = AutoScaleMode.Dpi;
-        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.None;
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(454, 342);
+        ClientSize = new Size(Px(454), Px(342));
         BackColor = Color.White;
         DoubleBuffered = true;
         heading = Caption("正在启动接收器", 88, 22, 335, 32, 15, Ink, true);
         hint = Caption("正在校验本机投屏组件…", 90, 55, 346, 23, 9, Muted, false);
-        var box = new Panel { Bounds = new Rectangle(26, 100, 402, 96), BackColor = Color.FromArgb(241, 246, 253) };
+        var box = new Panel { Bounds = Box(26, 100, 402, 96), BackColor = Color.FromArgb(241, 246, 253) };
         Controls.Add(box);
         box.Controls.Add(Caption("屏幕镜像设备", 16, 11, 140, 24, 9, Muted, false));
         box.Controls.Add(Caption("配对码", 238, 11, 120, 24, 9, Muted, false));
@@ -92,18 +115,17 @@ internal sealed class ReceiverWindow : Form
             receiver.Engine.Refresh();
             Program.FocusWindow(receiver.Engine.MainWindowHandle);
         };
-        var dismiss = MakeButton("关闭面板", 282, 270, 146, 46, Ink, Color.FromArgb(235, 240, 248));
+        var dismiss = MakeButton("退出程序", 282, 270, 146, 46, Ink, Color.FromArgb(235, 240, 248));
         dismiss.Click += delegate { Close(); };
         timer.Tick += delegate { RefreshState(); };
-        Shown += async delegate { await StartReceiver(); };
         FormClosed += delegate { timer.Dispose(); };
     }
 
     Label Caption(string text, int x, int y, int w, int h, float size, Color color, bool bold)
     {
         var label = new Label {
-            Text = text, ForeColor = color, Bounds = new Rectangle(x, y, w, h),
-            Font = new Font("Microsoft YaHei UI", size, bold ? FontStyle.Bold : FontStyle.Regular),
+            Text = text, ForeColor = color, Bounds = Box(x, y, w, h),
+            Font = UiFont(size, bold),
             TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false
         };
         Controls.Add(label);
@@ -113,9 +135,9 @@ internal sealed class ReceiverWindow : Form
     Button MakeButton(string text, int x, int y, int w, int h, Color fg, Color bg)
     {
         var btn = new Button {
-            Text = text, Bounds = new Rectangle(x, y, w, h),
+            Text = text, Bounds = Box(x, y, w, h),
             FlatStyle = FlatStyle.Flat, ForeColor = fg, BackColor = bg,
-            Font = new Font("Microsoft YaHei UI", 10, FontStyle.Bold), Cursor = Cursors.Hand
+            Font = UiFont(10, true), Cursor = Cursors.Hand
         };
         btn.FlatAppearance.BorderSize = 0;
         Controls.Add(btn);
@@ -127,7 +149,7 @@ internal sealed class ReceiverWindow : Form
         base.OnPaint(e);
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.ScaleTransform(g.DpiX / 96, g.DpiY / 96);
+        g.ScaleTransform(scale, scale);
         using (var bg = new SolidBrush(Color.FromArgb(228, 238, 255)))
         using (var pen = new Pen(Blue, 2.6f))
         using (var fill = new SolidBrush(Blue))
@@ -147,22 +169,51 @@ internal sealed class ReceiverWindow : Form
 
     async Task StartReceiver()
     {
+        if (closing) return;
         action.Enabled = false;
         action.Text = "正在启动…";
         heading.Text = "正在启动接收器";
         hint.Text = "正在校验本机投屏组件…";
         try
         {
-            await Task.Run(() => receiver.Start());
-            if (IsDisposed) return;
+            startup = Task.Run(() => receiver.Start());
+            await startup;
+            if (closing || IsDisposed) return;
             device.Text = receiver.Name;
             reveal.Enabled = true;
+            started = DateTime.UtcNow;
             timer.Start();
             RefreshState();
         }
         catch (Exception ex)
         {
-            if (IsDisposed) return;
+            if (closing || IsDisposed) return;
+            Stopped();
+            MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    async void CloseReceiver(object sender, FormClosingEventArgs e)
+    {
+        if (exitReady) return;
+        e.Cancel = true;
+        if (closing) return;
+        closing = true;
+        timer.Stop();
+        action.Enabled = false;
+        heading.Text = "正在退出";
+        hint.Text = "正在关闭投屏接收器…";
+        // Startup may still be validating the runtime or creating the child process.
+        if (startup != null) { try { await startup; } catch { /* Handled in StartReceiver. */ } }
+        try
+        {
+            await Task.Run(() => receiver.Stop());
+            exitReady = true;
+            BeginInvoke(new Action(Close));
+        }
+        catch (Exception ex)
+        {
+            closing = false;
             Stopped();
             MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
@@ -184,12 +235,27 @@ internal sealed class ReceiverWindow : Form
     {
         if (!receiver.Running) { Stopped(); return; }
         bool connected;
-        try { connected = receiver.Mirroring(); }
+        try
+        {
+            if (!Receiver.Listening())
+            {
+                heading.Text = "正在启动接收器";
+                hint.Text = "正在等待投屏服务就绪…";
+                hint.ForeColor = Muted;
+                foot.Text = (DateTime.UtcNow - started).TotalSeconds < 12
+                    ? "请让 iPhone 与电脑连接同一局域网。"
+                    : "接收器仍在启动。请检查是否有 Windows 提示窗口等待处理。";
+                action.Enabled = false;
+                action.Text = "正在启动…";
+                return;
+            }
+            connected = receiver.Mirroring();
+        }
         catch (System.Net.NetworkInformation.NetworkInformationException) { return; }
         heading.Text = connected ? "正在投屏" : "等待 iPhone 连接";
         hint.Text = connected ? "●  已连接    ·    本机画面接口已就绪" : "●  接收器已就绪";
         hint.ForeColor = Green;
-        foot.Text = connected ? "关闭面板后投屏会继续。要断开连接，请在 iPhone 的「屏幕镜像」中轻点「停止镜像」。" :
+        foot.Text = connected ? "最小化可继续投屏。关闭此窗口会断开镜像并退出接收器。" :
             "在同一局域网内，打开 iPhone 控制中心，轻点「屏幕镜像」，选择上方设备。";
         action.Text = connected ? "显示投屏画面" : "等待连接…";
         action.BackColor = connected ? Blue : Color.FromArgb(231, 240, 252);

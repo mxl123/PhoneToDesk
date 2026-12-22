@@ -4,18 +4,18 @@
 
 ## 使用
 
-1. 打开程序，等到面板显示「接收器已就绪」。首次启动会校验并按需解压组件。
+1. 打开程序，等到面板显示「接收器已就绪」。首次启动会校验并按需解压组件。图形渲染使用 Windows 自带的 D3DCompiler_47.dll。
 2. 在 iPhone 控制中心打开「屏幕镜像」，选择 **PhoneToDesk**。需要配对码时，在程序里点「显示」。
-3. 在电脑上点「显示投屏画面」可以把视频窗口带到前台。关闭面板后接收器仍在系统托盘中运行。
-4. 在 iPhone 的「屏幕镜像」中点「停止镜像」即可断开。要完全关闭接收器，在 Windows 系统托盘退出 UxPlay。
+3. 在电脑上点「显示投屏画面」可以把视频窗口带到前台。最小化主窗口会保持接收器运行。
+4. 在 iPhone 的「屏幕镜像」中点「停止镜像」即可断开。点主窗口右上角的 × 或「退出程序」会同时退出 PhoneToDesk 和托盘中的接收器。
 
 本程序面向 Windows x64，使用系统的 .NET Framework 4.8 和 Apple Bonjour 服务。更换电脑时需要先确认 Bonjour 正在运行。系统防火墙需要允许接收器与手机通信。程序仅接收视频，不转发音频。
 
 ## 更新自己的程序
 
 1. 关闭 PhoneToDesk 面板。日常修改界面可编辑 [src/Program.cs](src/Program.cs)，接收器、配对与画面管道在 [src/Receiver.cs](src/Receiver.cs)，图标由 [scripts/Icon.ps1](scripts/Icon.ps1) 生成。
-2. 双击 [重新构建.cmd](重新构建.cmd)。看到 `PhoneToDesk.exe is ready.` 就表示已更新根目录的程序。旧版保存在 `.build/PhoneToDesk.previous.exe`。仅修改面板代码时可以继续投屏。
-3. 重新打开程序。若更新了接收引擎或管道设置，先停止手机镜像并退出托盘中的旧接收器。需要回退时，关闭面板，把备份复制回项目根目录并改名为 `PhoneToDesk.exe`。
+2. 双击 [重新构建.cmd](重新构建.cmd)。看到 `PhoneToDesk.exe is ready.` 就表示已更新根目录的程序。旧版保存在 `.build/PhoneToDesk.previous.exe`。
+3. 重新打开程序。如果升级前旧版接收器仍在系统托盘中，请先退出它。需要回退时，关闭面板，把备份复制回项目根目录并改名为 `PhoneToDesk.exe`。
 
 使用 Windows PowerShell 5.1、系统 C# 编译器和支持 zstd 的 tar.exe。当前目录已缓存四个依赖包，可离线重建。Git 仅跟踪源码、依赖清单和子模块版本。复制到另一台电脑并希望离线重建时请带上 `vendor/packages`。
 
@@ -25,7 +25,8 @@
 - 默认构建使用 [Packages.json](scripts/Packages.json) 指定的 Windows x64 发布包和 MSYS2 UCRT64 组件，所有输入包均校验 SHA-256。首次从 Git 检出时会按清单下载缺少的依赖。只编辑第三方源码不会改变预编译包。
 - 升级发行版时，将子模块检出到匹配的版本并更新其子模块，核对发布文件名、下载地址和 SHA-256，然后同步修改清单，再重新构建。请一并检查发布版的参数解析、插件和许可证。当前版本使用制表符把 GStreamer 管道作为单个参数传入。
 - 如需自行修改投屏引擎，按 [上游构建说明](vendor/uxplay-windows/DEVELOPERS-GUIDE.md) 编译，将引擎和所需插件准备成完整运行目录，再运行 `powershell.exe -NoProfile -File .\scripts\Build.ps1 -Runtime "D:\path\to\runtime"`。自定义构建不改变默认依赖清单。
-- 验证命令为 `powershell.exe -NoProfile -File .\tests\Smoke.ps1`，覆盖配置生成、旧名称迁移、首次解压、复用和插件加载。
+- 验证命令为 `powershell.exe -NoProfile -File .\tests\Smoke.ps1`，覆盖配置生成、旧名称迁移、首次解压、复用和插件加载。运行 `powershell.exe -STA -NoProfile -File .\tests\Layout.ps1` 检查 100%、150% 和 200% 缩放。
+- 关闭现有投屏程序后，在已装 Bonjour 的 Windows 桌面运行 `powershell.exe -STA -NoProfile -File .\tests\Lifecycle.ps1`，验证最小化、关窗和启动中退出。
 
 ## 本机设置
 

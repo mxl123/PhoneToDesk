@@ -37,6 +37,8 @@ if (!$ReusePackage) {
         try {
             foreach ($file in Get-ChildItem -LiteralPath $Runtime -Recurse -File | Sort-Object FullName) {
                 $name = $file.FullName.Substring($Runtime.Length+1).Replace('\','/')
+                # The upstream DLL imports msvcp_win symbols absent on some Windows builds.
+                if ($file.Name -ieq 'D3DCompiler_47.dll') { continue }
                 if ($file.Extension -ne '.dll' -and $name -notin @(
                     'uxplay-windows.exe','mDNSResponder.exe','uxplay-bluetooth-beacon.exe',
                     'gst-inspect-1.0.exe','LICENSE.rtf','resources/icon.ico','resources/uxplay_arguments_list.txt')) { continue }
@@ -48,6 +50,9 @@ if (!$ReusePackage) {
     } finally { $stream.Dispose() }
     [IO.File]::WriteAllLines($index, $entries)
     if ($standard) { [IO.File]::WriteAllText($stamp, $fingerprint) }
+}
+if (Select-String -LiteralPath $index -Pattern '(?i) D3DCompiler_47\.dll$' -Quiet) {
+    throw 'Old package includes a Windows DLL. Rebuild without -ReusePackage.'
 }
 & "$PSScriptRoot\Icon.ps1" -Path "$cache\app.ico"
 $program = Join-Path $cache 'PhoneToDesk.exe'

@@ -23,6 +23,9 @@ $testDir = Join-Path "$root\.build" 'verify'
 $prepare = $assembly.GetType('Package').GetMethod('Prepare', $flags)
 $runtime = $prepare.Invoke($null, @([string]$testDir))
 if ($prepare.Invoke($null, @([string]$testDir)) -ne $runtime) { throw 'Runtime not reused' }
+if (Test-Path -LiteralPath "$runtime\D3DCompiler_47.dll") {
+    throw 'The receiver must use the Windows copy of D3DCompiler_47.dll'
+}
 $env:GST_PLUGIN_PATH = "$runtime\lib\gstreamer-1.0"
 $env:GST_PLUGIN_SYSTEM_PATH = ''
 $env:GST_REGISTRY = "$testDir\gst.bin"

@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.ServiceProcess;
 using System.Text;
@@ -21,6 +22,8 @@ internal static class Package
 
     static bool Matches(string path)
     {
+        // A legacy unpack directory may contain extra DLLs no longer in the manifest.
+        if (File.Exists(Path.Combine(path, "D3DCompiler_47.dll"))) return false;
         using (var input = new StreamReader(Resource("files.sha256")))
         using (var sha = SHA256.Create())
         {
@@ -125,8 +128,9 @@ internal sealed class Receiver
 
     public static bool Listening()
     {
-        return IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()
-            .Any(e => e.Port == 7123 && e.Address.Equals(IPAddress.Loopback));
+        var ports = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
+        return ports.Any(e => e.Port == 7123 && e.Address.Equals(IPAddress.Loopback)) &&
+               ports.Any(e => e.Port == 47101);
     }
 
     public bool Running { get { return Engine != null && !Engine.HasExited; } }
@@ -196,11 +200,58 @@ internal sealed class Receiver
             start.EnvironmentVariables["GST_REGISTRY"] = Path.Combine(Root, "gst.bin");
             Engine = Process.Start(start);
         }
-        for (int i = 0; i < 60 && Running; ++i)
+    }
+
+    delegate bool EnumWindowsProc(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")]
+    static extern bool EnumWindows(EnumWindowsProc callback, IntPtr data);
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+    [DllImport("user32.dll")]
+    static extern bool PostThreadMessage(uint thread, uint msg, IntPtr wParam, IntPtr lParam);
+
+    // Qt hides its window on WM_CLOSE. Quit its tray event loop so the destructor also
+    // stops the AirPlay worker and withdraws Bonjour advertisements.
+    static bool QuitTray(int processId)
+    {
+        bool sent = false;
+        EnumWindows(delegate(IntPtr window, IntPtr unused) {
+            uint owner;
+            uint thread = GetWindowThreadProcessId(window, out owner);
+            if (owner != processId) return true;
+            var name = new StringBuilder(128);
+            GetClassName(window, name, name.Capacity);
+            if (name.ToString().EndsWith("TrayIconMessageWindowClass", StringComparison.Ordinal))
+                sent = PostThreadMessage(thread, 0x0012 /* WM_QUIT */, IntPtr.Zero, IntPtr.Zero);
+            return !sent;
+        }, IntPtr.Zero);
+        return sent;
+    }
+
+    internal void Stop()
+    {
+        // Only the exact receiver instance opened or adopted by this panel.
+        Process child = Engine;
+        if (child == null) return;
+        try
         {
-            if (Listening()) return;
-            Thread.Sleep(200);
+            for (int attempt = 0; attempt < 20 && !child.HasExited; attempt++)
+            {
+                if (QuitTray(child.Id)) break;
+                child.WaitForExit(100);
+            }
+            if (!child.WaitForExit(4000))
+            {
+                child.Kill();
+                if (!child.WaitForExit(2000)) throw new IOException("接收器未退出，请在系统托盘中退出。");
+            }
         }
-        throw new IOException("接收器未就绪。请检查 Bonjour 服务、Windows 防火墙和系统托盘中的 UxPlay。");
+        catch (InvalidOperationException) { if (!child.HasExited) throw; }
+        finally
+        {
+            if (child.HasExited) { child.Dispose(); Engine = null; }
+        }
     }
 }
