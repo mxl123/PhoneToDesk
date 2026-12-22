@@ -1,0 +1,33 @@
+[
+  {
+    "file": "uxplay-windows-2.0.0.1736.zip",
+    "sha256": "9d3a51c15fc9db857351195e7eb7bbb21700d9ae25d936a54bcf8536b62cca18",
+    "url": "https://github.com/leapbtw/uxplay-windows/releases/download/2.0.0.1736/uxplay-windows.zip"
+  },
+  {
+    "file": "mingw-w64-ucrt-x86_64-gst-plugins-base-1.28.10-1-any.pkg.tar.zst",
+    "sha256": "252480D6F427F8AB8029496F1361D3634D27F48AA3C6228A7EA9DC8F0ED48A1E",
+    "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-gst-plugins-base-1.28.10-1-any.pkg.tar.zst",
+    "files": [
+      "lib/gstreamer-1.0/libgsttcp.dll"
+    ]
+  },
+  {
+    "file": "mingw-w64-ucrt-x86_64-gst-plugins-good-1.28.10-1-any.pkg.tar.zst",
+    "sha256": "6574205F66A40AE624A3D2FF0A837B50BBD01FB4D295412A1B4025CA09D49124",
+    "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-gst-plugins-good-1.28.10-1-any.pkg.tar.zst",
+    "files": [
+      "lib/gstreamer-1.0/libgstjpeg.dll"
+    ]
+  },
+  {
+    "file": "mingw-w64-ucrt-x86_64-gstreamer-1.28.10-1-any.pkg.tar.zst",
+    "sha256": "59AD2550D7FD74BAC92D05575E65CFBB214775DD6EF0900110ED80BA65FB7E6F",
+    "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-gstreamer-1.28.10-1-any.pkg.tar.zst",
+    "files": [
+      "bin/libgstreamer-1.0-0.dll",
+      "bin/libgstnet-1.0-0.dll",
+      "bin/gst-inspect-1.0.exe"
+    ]
+  }
+]

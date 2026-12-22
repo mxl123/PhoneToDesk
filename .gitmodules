@@ -1,0 +1,3 @@
+[submodule "vendor/uxplay-windows"]
+	path = vendor/uxplay-windows
+	url = https://github.com/leapbtw/uxplay-windows.git

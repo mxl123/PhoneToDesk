@@ -1,0 +1,6 @@
+/.build/
+/vendor/packages/
+/PhoneToDesk.exe
+*.user
+*.suo
+.vs/
